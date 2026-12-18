@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>등고선 AR - 종이 위 등고선이 입체 지형으로</title>
+<meta name="theme-color" content="#0b1a26">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.181.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay hidden></video>
+  <canvas id="bg" hidden></canvas>
+  <canvas id="gl"></canvas>
+  <canvas id="dbg"></canvas>
+  <div id="guide" hidden><div class="frame"><span>흰 종이 전체가 이 안에 들어오게 비춰 주세요</span></div></div>
+  <div id="status" class="pill" hidden></div>
+  <div id="demo-tag" hidden>체험 모드<br>카메라 없이 보는 예시예요</div>
+  <button id="full" class="iconbtn" aria-label="전체 화면"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button id="gear" class="iconbtn" aria-label="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <div id="legend" hidden><div id="legend-bar"></div><div><div class="lbl" style="height:112px"><span>높은 곳</span><span>낮은 곳</span></div><div class="sea"><i></i>바다</div></div></div>
+  <div id="perm-wait" hidden>카메라를 켜고 있어요.<br>"허용"을 눌러 주세요.</div>
+  <div id="toast" hidden></div>
+  <div id="card" hidden><div class="box"><h2 id="card-title"></h2><p id="card-body"></p><div class="btns"><button class="btn" id="retry">다시 시도</button><button class="btn alt" id="to-demo">체험 모드로 보기</button></div></div></div>
+  <div id="panel" hidden>
+    <h3>설정 <button id="panel-close" aria-label="닫기">✕</button></h3>
+    <div class="row"><label class="t">종이 크기</label>
+      <div id="paper-seg"><button data-v="auto">자동</button><button data-v="A4">A4</button><button data-v="8절">8절</button><button data-v="레터">레터</button></div>
+      <p class="small">자동으로 충분히 맞아요. 지형이 종이와 어긋나 보이면 종이 크기를 직접 골라 주세요.</p></div>
+    <div class="row"><label class="t">산의 높이 <span id="exag-v">×1.0</span></label><input id="exag" type="range" min="0.5" max="2" step="0.1" value="1"></div>
+    <div class="row"><button class="btn alt" id="recal">종이 다시 인식하기</button><button class="btn alt" id="mode-btn">체험 모드로 보기</button></div>
+    <div class="row"><label style="display:flex;gap:10px;align-items:center;font-size:15px"><input type="checkbox" id="dbg-t" style="width:22px;height:22px"> 인식 화면 보기 (선생님용)</label></div>
+  </div>
+  <div id="debug" hidden></div>
+  <canvas id="thumb" hidden></canvas>
+</div>
+<!-- true: 체험 모드로 시작. false: 카메라로 시작. 주소 뒤 ?demo 로도 체험 모드를 켤 수 있다 -->
+<script>window.__DEMO_FIRST = false;</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
