@@ -251,9 +251,10 @@ function processFrame(img, t) {
   procCount++;
   lastImg = img;
   const t0 = performance.now();
-  const dd = settings.debug ? {} : undefined;
+  const dd = settings.debug || seq ? {} : undefined;
   const det = detectPaper(img.data, PROC_W, procH, dd);
   if (dd) { stats.thr = dd.thr; stats.usedThr = dd.usedThr; stats.fail = dd.fail || ''; }
+  if (seq) collectSeq(img, t, det, dd);
   const tr = tracker.update(det, t);
   stats.det = det ? 1 : 0;
 
@@ -547,6 +548,7 @@ function bindUI() {
     else startDemo();
   };
   $('snap').onclick = saveSnapshot;
+  $('seq').onclick = () => { $('panel').hidden = true; startSeq(); };
   $('retry').onclick = () => startCamera();
   $('to-demo').onclick = () => startDemo();
   syncUI();
@@ -571,6 +573,43 @@ function saveSnapshot() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast('사진을 저장했어요: ' + name);
+  }, 'image/png');
+}
+
+/** 3초 동안 0.25초마다 한 장씩(12장) 모아 4x3 격자 PNG 한 장으로 저장. 칸마다 원본 픽셀 그대로(무손실) */
+let seq = null;
+const SEQ_N = 12, SEQ_COLS = 4;
+function startSeq() {
+  if (!lastImg) { toast('아직 촬영할 화면이 없어요. 카메라가 켜진 뒤에 눌러 주세요.'); return; }
+  seq = { frames: [], marks: [], last: -1 };
+  toast('3초 동안 촬영해요. 종이를 평소처럼 비춰 주세요.');
+}
+function collectSeq(img, t, det, dd) {
+  if (t - seq.last < 0.25) return;
+  seq.last = t;
+  seq.frames.push(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height));
+  seq.marks.push(det ? 'ok' : (dd && dd.fail) || 'x');
+  if (seq.frames.length >= SEQ_N) finishSeq();
+}
+function finishSeq() {
+  const { frames, marks } = seq;
+  seq = null;
+  const w = frames[0].width, h = frames[0].height, rows = Math.ceil(frames.length / SEQ_COLS);
+  const c = document.createElement('canvas');
+  c.width = w * SEQ_COLS;
+  c.height = h * rows;
+  const g = c.getContext('2d');
+  frames.forEach((f, i) => g.putImageData(f, (i % SEQ_COLS) * w, ((i / SEQ_COLS) | 0) * h));
+  const name = `seq_${mode}_${w}x${h}_f${fRatio.toFixed(2)}_${marks.join('-')}.png`;
+  c.toBlob((blob) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('연속 촬영을 저장했어요: ' + name);
   }, 'image/png');
 }
 
