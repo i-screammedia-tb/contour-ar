@@ -246,8 +246,10 @@ function lockAspect() {
 }
 
 let procCount = 0;
+let lastImg = null; // 가장 최근에 분석한 원본 프레임
 function processFrame(img, t) {
   procCount++;
+  lastImg = img;
   const t0 = performance.now();
   const dd = settings.debug ? {} : undefined;
   const det = detectPaper(img.data, PROC_W, procH, dd);
@@ -544,9 +546,32 @@ function bindUI() {
     if (mode === 'demo') startCamera();
     else startDemo();
   };
+  $('snap').onclick = saveSnapshot;
   $('retry').onclick = () => startCamera();
   $('to-demo').onclick = () => startDemo();
   syncUI();
+}
+
+/** 앱이 실제로 분석한 원본 프레임(안내 글자·화살표 없음)을 PNG로 저장. 파일 이름에 인식 결과가 들어간다 */
+function saveSnapshot() {
+  if (!lastImg) { toast('아직 저장할 화면이 없어요. 카메라가 켜진 뒤에 눌러 주세요.'); return; }
+  const c = document.createElement('canvas');
+  c.width = lastImg.width;
+  c.height = lastImg.height;
+  c.getContext('2d').putImageData(lastImg, 0, 0);
+  const dd = {};
+  const det = detectPaper(lastImg.data, lastImg.width, lastImg.height, dd);
+  const name = `diag_${mode}_thr${dd.thr ?? 'x'}-${dd.usedThr ?? 'x'}_${det ? 'ok' : 'fail-' + (dd.fail || '?')}_f${fRatio.toFixed(2)}_tilt${tilt.toFixed(0)}.png`;
+  c.toBlob((blob) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('사진을 저장했어요: ' + name);
+  }, 'image/png');
 }
 
 function syncUI() {
