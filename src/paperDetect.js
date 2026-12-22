@@ -149,38 +149,20 @@ function isConvexQuad(q) {
   return true;
 }
 
+/** 직전에 성공한 임계값이 오츠 값보다 얼마나 높았는지 */
+let hintDelta = 0;
 const minRGB = (r, g, b) => (r < g ? (r < b ? r : b) : g < b ? g : b);
 
 /**
- * RGBA 영상에서 종이 찾기.
- * @returns {{corners:number[][], area:number}|null} corners: 왼쪽 위(x+y 최소)부터 시계 방향
+ * 임계값 thr 로 밝은 덩어리를 나눠서 가장 큰 덩어리를 돌려준다.
+ * 닫기(선 지우기) -> 구멍 메우기 -> 연결 요소 -> 경계 픽셀 수집
  */
-export function detectPaper(rgba, W, H, dbg) {
-  // 1) 절반 크기 회색 영상 (RGB 중 최솟값: 흰 종이만 밝게 남는다)
-  const w = W >> 1, h = H >> 1;
-  const gray = new Uint8Array(w * h);
-  const hist = new Uint32Array(256);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let sum = 0;
-      for (let k = 0; k < 4; k++) {
-        const i = (((y << 1) + (k >> 1)) * W + (x << 1) + (k & 1)) * 4;
-        sum += minRGB(rgba[i], rgba[i + 1], rgba[i + 2]);
-      }
-      const v = sum >> 2;
-      gray[y * w + x] = v;
-      hist[v]++;
-    }
-  }
-  const { thr, contrast } = otsu(hist, w * h);
-  if (contrast < 45) return null;
-
-  // 2) 이진화 + 닫기(선 지우기)
+function segment(gray, w, h, thr) {
   let bin = new Uint8Array(w * h);
   for (let i = 0; i < bin.length; i++) bin[i] = gray[i] > thr ? 1 : 0;
   bin = morph(morph(bin, w, h, 3, true, 0), w, h, 3, false, 1);
 
-  // 3) 구멍 메우기: 테두리에서 닿는 어두운 곳만 바깥으로 본다
+  // 테두리에서 닿는 어두운 곳만 바깥으로 보고 나머지(종이 속 펜 선)는 메운다
   const outside = new Uint8Array(w * h);
   const stack = new Int32Array(w * h);
   let sp = 0;
@@ -196,7 +178,7 @@ export function detectPaper(rgba, W, H, dbg) {
   }
   for (let i = 0; i < bin.length; i++) if (!outside[i]) bin[i] = 1;
 
-  // 4) 가장 큰 밝은 덩어리
+  // 가장 큰 밝은 덩어리
   const lab = new Int32Array(w * h);
   let bestLab = 0, bestArea = 0, nLab = 0;
   for (let i = 0; i < bin.length; i++) {
@@ -217,34 +199,84 @@ export function detectPaper(rgba, W, H, dbg) {
     }
     if (area > bestArea) { bestArea = area; bestLab = nLab; }
   }
-  if (bestArea < w * h * 0.04) return null;
-  if (dbg) {
-    dbg.rowdump = (y) => {
-      let s = '';
-      for (let x = 40; x < 100; x++) s += lab[y * w + x] === bestLab ? '#' : bin[y * w + x] ? '+' : '.';
-      return s;
-    };
-  }
 
-  // 5) 경계 픽셀 (원래 해상도 좌표). 화면 테두리에 많이 닿으면 종이가 잘린 것
+  // 경계 픽셀 (원래 해상도 좌표). 화면 테두리에 많이 닿으면 종이가 잘린 것
   const edge = [];
   let onBorder = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (lab[i] !== bestLab) continue;
-      const border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
-      if (border) onBorder++;
-      if (border || lab[i - 1] !== bestLab || lab[i + 1] !== bestLab || lab[i - w] !== bestLab || lab[i + w] !== bestLab) {
-        edge.push([2 * x + 1, 2 * y + 1]);
+  if (bestArea > 0) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (lab[i] !== bestLab) continue;
+        const border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+        if (border) onBorder++;
+        if (border || lab[i - 1] !== bestLab || lab[i + 1] !== bestLab || lab[i - w] !== bestLab || lab[i + w] !== bestLab) {
+          edge.push([2 * x + 1, 2 * y + 1]);
+        }
       }
     }
   }
-  if (onBorder > 4) return null;
+  return { lab, bestLab, bestArea, onBorder, edge };
+}
 
-  // 6) 볼록 껍질 -> 사각형 근사 -> 변마다 직선 맞추기
-  const hull = convexHull(edge);
-  if (hull.length < 4) return null;
+/**
+ * RGBA 영상에서 종이 찾기.
+ * @returns {{corners:number[][], area:number}|null} corners: 왼쪽 위(x+y 최소)부터 시계 방향
+ */
+export function detectPaper(rgba, W, H, dbg) {
+  const fail = (r) => { if (dbg) dbg.fail = r; return null; };
+  // 1) 절반 크기 회색 영상 (RGB 중 최솟값: 흰 종이만 밝게 남는다)
+  const w = W >> 1, h = H >> 1;
+  const gray = new Uint8Array(w * h);
+  const hist = new Uint32Array(256);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        const i = (((y << 1) + (k >> 1)) * W + (x << 1) + (k & 1)) * 4;
+        sum += minRGB(rgba[i], rgba[i + 1], rgba[i + 2]);
+      }
+      const v = sum >> 2;
+      gray[y * w + x] = v;
+      hist[v]++;
+    }
+  }
+  const { thr, contrast } = otsu(hist, w * h);
+  if (dbg) { dbg.thr = thr; dbg.contrast = contrast; dbg.w = w; dbg.h = h; dbg.gray = gray; }
+  if (contrast < 45) return fail('r1');
+
+  // 2) 임계값을 올려 가며 "종이다운" 덩어리를 찾는다.
+  //    오츠 값은 밝은 바닥·천 일부가 종이와 한 덩어리로 붙게 만들 수 있다.
+  //    밝은 배경이 떨어져 나가 사각형에 가까운 덩어리가 나올 때까지 올린다.
+  // 가장 낮은 임계값 중 껍질/넓이 비율이 0.93 이상인 것을 쓰고, 없으면 비율이 가장 좋은 것(0.86 이상)을 쓴다
+  let seg = null, hull = null, usedThr = thr, why = 'r2', bestFill = 0;
+  const scan = (from) => {
+    for (let t = from; t <= Math.min(235, thr + 96); t += 8) {
+      const s = segment(gray, w, h, t);
+      if (s.bestArea < w * h * 0.04) break; // 더 올리면 종이도 사라진다
+      if (s.onBorder > 4) { why = 'r3'; continue; }
+      const hl = convexHull(s.edge);
+      if (hl.length < 4) { why = 'r4'; continue; }
+      // 덩어리 넓이 / 껍질 넓이: 종이는 거의 사각형이라 1에 가깝다 (낮으면 천·그림자 등 다른 물체가 붙은 것)
+      const fill = 4 * s.bestArea / Math.abs(signedArea(hl));
+      if (fill < 0.86) { why = 'r10'; continue; }
+      if (fill > bestFill) { bestFill = fill; seg = s; hull = hl; usedThr = t; }
+      if (fill >= 0.93) break;
+    }
+  };
+  // 직전 프레임에서 통한 오프셋부터 먼저 시도해 매 프레임 여러 번 훑지 않게 한다
+  if (hintDelta > 0) scan(thr + hintDelta);
+  if (!seg || bestFill < 0.93) { seg = null; hull = null; bestFill = 0; scan(thr); }
+  if (seg) hintDelta = Math.max(0, usedThr - thr - 8);
+  else hintDelta = 0;
+  if (dbg) {
+    dbg.usedThr = usedThr;
+    if (seg) dbg.mask = () => seg.lab.map((v) => (v === seg.bestLab ? 1 : 0));
+  }
+  if (!seg) return fail(why);
+  const edge = seg.edge;
+
+  // 3) 볼록 껍질 -> 사각형 근사 -> 변마다 직선 맞추기
   const quad = reduceToQuad(hull);
   if (signedArea(quad) < 0) quad.reverse();
 
@@ -252,7 +284,7 @@ export function detectPaper(rgba, W, H, dbg) {
   for (let k = 0; k < 4; k++) {
     const a = quad[k], b = quad[(k + 1) % 4];
     const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
-    if (len < 40) return null;
+    if (len < 40) return fail('r5');
     const ux = dx / len, uy = dy / len;
     const near = [];
     for (const p of edge) {
@@ -265,7 +297,7 @@ export function detectPaper(rgba, W, H, dbg) {
   const coarse = [];
   for (let k = 0; k < 4; k++) {
     const p = intersect(lines[(k + 3) % 4], lines[k]);
-    if (!p) return null;
+    if (!p) return fail('r6');
     coarse.push(p);
   }
 
@@ -324,11 +356,11 @@ export function detectPaper(rgba, W, H, dbg) {
   }
 
   // 8) 모양 검사
-  if (!isConvexQuad(corners4)) return null;
+  if (!isConvexQuad(corners4)) return fail('r7');
   const area = signedArea(corners4);
-  if (area < W * H * 0.04) return null;
+  if (area < W * H * 0.04) return fail('r8');
   const side = [0, 1, 2, 3].map((k) => Math.hypot(corners4[(k + 1) % 4][0] - corners4[k][0], corners4[(k + 1) % 4][1] - corners4[k][1]));
-  if (Math.max(side[0] / side[2], side[2] / side[0], side[1] / side[3], side[3] / side[1]) > 3.2) return null;
+  if (Math.max(side[0] / side[2], side[2] / side[0], side[1] / side[3], side[3] / side[1]) > 3.2) return fail('r9');
 
   // 9) 왼쪽 위 꼭짓점부터 시작하게 돌리기
   let start = 0, minSum = Infinity;

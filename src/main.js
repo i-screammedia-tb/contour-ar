@@ -245,9 +245,13 @@ function lockAspect() {
   postAnalyzer({ type: 'reset' });
 }
 
+let procCount = 0;
 function processFrame(img, t) {
+  procCount++;
   const t0 = performance.now();
-  const det = detectPaper(img.data, PROC_W, procH);
+  const dd = settings.debug ? {} : undefined;
+  const det = detectPaper(img.data, PROC_W, procH, dd);
+  if (dd) { stats.thr = dd.thr; stats.usedThr = dd.usedThr; stats.fail = dd.fail || ''; }
   const tr = tracker.update(det, t);
   stats.det = det ? 1 : 0;
 
@@ -396,6 +400,7 @@ function updateUI(t) {
     const lines = [
       `mode ${mode}  fps ${fps.toFixed(0)}  frame ${stats.ms.toFixed(1)}ms`,
       `track ${tracker.state}  tilt ${tilt.toFixed(0)}°  a ${aspect.toFixed(3)}${aspectLocked ? '' : '?'}  f ${fRatio.toFixed(3)}w`,
+      `paper thr ${stats.thr ?? '-'}→${stats.usedThr ?? '-'}  ${stats.fail ? 'fail ' + stats.fail : 'ok'}`,
       `analysis ${stats.an.toFixed(0)}ms  ink ${stats.ink}  levels ${stats.levels}  n ${terrainCount}  ${JSON.stringify(stats.cnt || {})}  speed ${cornerSpeed.toFixed(1)}`,
     ];
     $('debug').textContent = lines.join('\n');
@@ -567,6 +572,6 @@ window.__contour = {
   view: view3d,
   tracker,
   get state() {
-    return { mode, aspectLocked, aspect, fRatio, tilt, stats, hasTerrain: view3d.hasTerrain };
+    return { procCount, aspectSamples: aspectSamples.length, mode, aspectLocked, aspect, fRatio, tilt, stats, hasTerrain: view3d.hasTerrain };
   },
 };

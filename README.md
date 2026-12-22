@@ -7,7 +7,7 @@
 빌드 과정이 없다. ES 모듈이라 `file://`로는 열리지 않으니 폴더를 웹 서버로 띄운다.
 
 ```powershell
-python -m http.server 8000 --bind 127.0.0.1
+python serve.py 8000
 ```
 
 그다음 브라우저에서 `http://localhost:8000` 을 연다.
